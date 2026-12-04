@@ -7,9 +7,18 @@
 .spinner { display: inline-block; width: .9rem; height: .9rem; margin-right: .25rem; border: 2px solid #bfd3c6; border-top-color: #326c52; border-radius: 50%; vertical-align: -.1em; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
-.filters { margin-bottom: 1rem; padding: 1rem; display: flex; gap: .7rem; flex-wrap: wrap; align-items: flex-end; }
-.search { flex: 1 1 14rem; }
-.filterError { flex-basis: 100%; }
+.filterPanel { margin-bottom: 1rem; padding: 1rem; }
+.filters { display: flex; gap: .75rem; flex-wrap: wrap; align-items: flex-start; }
+.filters > button { align-self: flex-start; margin-top: 1.58rem; min-height: 2.5rem; }
+.search { flex: 1 1 12rem; }
+.filterRange { min-width: 0; }
+.rangeFields { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rangeFields input[type="number"] { width: 6.25rem; }
+.filterBadges { display: flex; flex-wrap: wrap; gap: .4rem; margin: .8rem 0 0; padding: 0; list-style: none; }
+.filterBadges li { min-width: 0; }
+.filterChip { overflow-wrap: anywhere; border: 0; border-radius: 1rem; padding: .2rem .65rem; color: #285641; background: #e8f2ea; font: inherit; font-size: .85rem; cursor: pointer; }
+.filterChip:hover { background: #dceadd; }
+.filterChip span { margin-left: .25rem; }
 .actions, .pagination { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .pagination { justify-content: space-between; padding: .8rem 1rem; border-top: 1px solid var(--border); font-size: .87rem; color: var(--muted); }
 .form { display: grid; gap: 1rem; max-width: 36rem; padding: clamp(1rem, 3.5vw, 1.65rem); }

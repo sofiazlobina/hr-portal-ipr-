@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import Optional
 
@@ -43,6 +44,9 @@ def get_competencies(
     per_page: int = Query(10, ge=1, le=100, description="Записей на странице (макс. 100)"),
     sort_by: str = Query("id", description="Поле сортировки"),
     sort_order: str = Query("asc", pattern="^(asc|desc)$", description="Направление сортировки"),
+    has_description: Optional[bool] = Query(None, description="Наличие непустого описания"),
+    min_id: Optional[int] = Query(None, ge=1, le=2147483647, description="Минимальный ID"),
+    max_id: Optional[int] = Query(None, ge=1, le=2147483647, description="Максимальный ID"),
     search: Optional[str] = Query(None, min_length=2, description="Поиск по названию и описанию"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -56,6 +60,16 @@ def get_competencies(
 
     # 2. Базовый запрос
     query = db.query(Competency)
+
+    if min_id is not None and max_id is not None and min_id > max_id:
+        raise HTTPException(status_code=400, detail="Минимальный ID не может быть больше максимального")
+    if min_id is not None:
+        query = query.filter(Competency.id >= min_id)
+    if max_id is not None:
+        query = query.filter(Competency.id <= max_id)
+    if has_description is not None:
+        described = func.coalesce(func.btrim(Competency.description), "") != ""
+        query = query.filter(described if has_description else ~described)
 
     # 3. Поиск ILIKE (регистр не важен)
     if search:

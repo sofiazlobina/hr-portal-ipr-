@@ -5,6 +5,8 @@ import type { DevelopmentPlan, PlanPeriod, PlanStatus } from '../types/hr'
 export type PlanSort = 'id' | 'status' | 'start_date' | 'created_at'
 
 export interface PlanFilters {
+  min_id?: string
+  max_id?: string
   status_filter?: PlanStatus
   start_date_from?: string
   start_date_to?: string

@@ -35,6 +35,8 @@ def get_plans(
     status_filter: Optional[PlanStatus] = Query(None, description="Фильтр по статусу"),
     start_date_from: Optional[date] = Query(None, description="Дата начала ИПР от"),
     start_date_to: Optional[date] = Query(None, description="Дата начала ИПР до"),
+    min_id: Optional[int] = Query(None, ge=1, le=2147483647, description="Минимальный ID"),
+    max_id: Optional[int] = Query(None, ge=1, le=2147483647, description="Максимальный ID"),
     search: Optional[str] = Query(None, min_length=2, description="Поиск по описанию целей или комментарию"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -51,6 +53,14 @@ def get_plans(
         DevelopmentPlan.employee_id.in_(service.visible_employee_ids(db, current_user))
     )
 
+    if min_id is not None and max_id is not None and min_id > max_id:
+        raise HTTPException(status_code=400, detail="Минимальный ID не может быть больше максимального")
+    if start_date_from and start_date_to and start_date_from > start_date_to:
+        raise HTTPException(status_code=400, detail="Дата начала интервала не может быть позже даты окончания")
+    if min_id is not None:
+        query = query.filter(DevelopmentPlan.id >= min_id)
+    if max_id is not None:
+        query = query.filter(DevelopmentPlan.id <= max_id)
     if status_filter:
         query = query.filter(DevelopmentPlan.status == status_filter)
     if start_date_from:

@@ -1,38 +1,54 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import type { Sort } from '../components/ui/Table'
 import type { ListParams, Page } from '../types/api'
+import { filterKeys, positiveInteger, readFilters } from '../utils/filters'
+import type { FilterDefinition, FilterValues } from '../utils/filters'
 import { useRemote } from './useRemote'
 
 const PAGE_SIZE = 10
 
-export function useCollection<T, Field extends string, Filters extends object>(
-  getAll: (params: ListParams<Field> & Filters, signal: AbortSignal) => Promise<Page<T>>,
-  initialSort: NoInfer<Field>,
-  initialFilters: Filters,
+export function useCollection<T, Field extends string>(
+  getAll: (params: ListParams<Field>, signal: AbortSignal) => Promise<Page<T>>,
+  sortFields: readonly Field[],
+  definition?: FilterDefinition,
 ) {
-  const [page, setPage] = useState(1)
-  const [sort, setSort] = useState<Sort<Field>>({ field: initialSort, order: 'asc' })
-  const [filters, setFilters] = useState(initialFilters)
+  const [params, setParams] = useSearchParams()
+  const filters = useMemo(() => readFilters(params, definition), [params, definition])
+  const rawPage = params.get('page') ?? ''
+  const page = positiveInteger(rawPage) ? Number(rawPage) : 1
+  const field = sortFields.find((key) => key === params.get('sort_by')) ?? sortFields[0]
+  const order: Sort<Field>['order'] = params.get('sort_order') === 'desc' ? 'desc' : 'asc'
+
+  const updateParams = useCallback((patch: FilterValues, replace = false) => {
+    const next = new URLSearchParams(params)
+    for (const [key, value] of Object.entries(patch)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    if (next.toString() !== params.toString()) setParams(next, { replace })
+  }, [params, setParams])
 
   const load = useCallback(async (signal: AbortSignal) => {
-    const params = { ...filters, page, per_page: PAGE_SIZE, sort_by: sort.field, sort_order: sort.order }
-    const response = await getAll(params, signal)
+    const query = { ...filters, page, per_page: PAGE_SIZE, sort_by: field, sort_order: order }
+    const response = await getAll(query, signal)
     const lastPage = Math.max(1, response.total_pages)
-    if (page > lastPage && !signal.aborted) setPage(lastPage)
+    if (page > lastPage && !signal.aborted) updateParams({ page: lastPage === 1 ? '' : String(lastPage) }, true)
     return response
-  }, [getAll, filters, page, sort])
+  }, [getAll, filters, page, field, order, updateParams])
 
   const remote = useRemote(load)
+  const changeFilters = useCallback((patch: FilterValues) => updateParams({ ...patch, page: '' }), [updateParams])
 
-  function applyFilters(values: Filters) {
-    setFilters(values)
-    setPage(1)
+  return {
+    ...remote,
+    filters,
+    changeFilters,
+    resetFilters: () => changeFilters(Object.fromEntries(filterKeys(definition).map((key) => [key, '']))),
+    sort: { field, order },
+    setPage: (next: number) => updateParams({ page: next === 1 ? '' : String(next) }),
+    changeSort: (next: Field) => updateParams({
+      sort_by: next, sort_order: field === next && order === 'asc' ? 'desc' : 'asc', page: '',
+    }),
   }
-
-  function changeSort(field: Field) {
-    setSort((current) => ({ field, order: current.field === field && current.order === 'asc' ? 'desc' : 'asc' }))
-    setPage(1)
-  }
-
-  return { ...remote, page, setPage, sort, changeSort, applyFilters }
 }

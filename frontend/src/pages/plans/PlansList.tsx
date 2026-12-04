@@ -1,22 +1,36 @@
-import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { developmentPlansApi } from '../../api/developmentPlans'
-import type { PlanFilters, PlanSort } from '../../api/developmentPlans'
+import type { PlanSort } from '../../api/developmentPlans'
 import { CollectionTable } from '../../components/common/CollectionTable'
+import { FiltersPanel } from '../../components/common/FiltersPanel'
 import { Button, ButtonLink } from '../../components/ui/Button'
-import { Input, Select } from '../../components/ui/Input'
 import type { Column } from '../../components/ui/Table'
 import { useAuth } from '../../hooks/useAuth'
 import { useCollection } from '../../hooks/useCollection'
 import { useDelete } from '../../hooks/useDelete'
 import { planStatuses } from '../../types/hr'
-import type { DevelopmentPlan, PlanStatus } from '../../types/hr'
+import type { DevelopmentPlan } from '../../types/hr'
 import { formatDate, formatProgress } from '../../utils/formatters'
+import { idRange } from '../../utils/filters'
+import type { FilterDefinition } from '../../utils/filters'
 import styles from '../../components/common/Workspace.module.css'
 
-const initialFilters: PlanFilters = {}
-const blank = { search: '', status: '' as PlanStatus | '', from: '', to: '' }
+const sortFields: readonly PlanSort[] = ['id', 'status', 'start_date', 'created_at']
+const filterDefinition: FilterDefinition = {
+  searchPlaceholder: 'Цель или комментарий',
+  controls: [
+    {
+      kind: 'select', key: 'status_filter', label: 'Статус', allLabel: 'Все статусы',
+      options: Object.entries(planStatuses).map(([value, label]) => ({ value, label })),
+    },
+    {
+      kind: 'range', label: 'Дата начала', format: 'date',
+      from: { key: 'start_date_from', label: 'Дата начала от' },
+      to: { key: 'start_date_to', label: 'Дата начала до' },
+    },
+    idRange,
+  ],
+}
 const baseColumns: Column<DevelopmentPlan, PlanSort>[] = [
   { key: 'id', title: 'ИПР', sortBy: 'id', render: (plan) => <Link to={`/development-plans/${plan.id}`}>ИПР №{plan.id}</Link> },
   { key: 'employee', title: 'ID сотрудника', render: (plan) => plan.employee_id },
@@ -28,35 +42,8 @@ const baseColumns: Column<DevelopmentPlan, PlanSort>[] = [
 
 export function PlansList() {
   const { user } = useAuth()
-  const [filters, setFilters] = useState(blank)
-  const [filterError, setFilterError] = useState('')
-  const collection = useCollection(developmentPlansApi.getAll, 'id', initialFilters)
+  const collection = useCollection(developmentPlansApi.getAll, sortFields, filterDefinition)
   const { deletingId, deleteRecord } = useDelete(developmentPlansApi.delete, collection.refresh, 'Черновик ИПР удалён.')
-
-  function applyFilters(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const search = filters.search.trim()
-    if (search.length === 1) {
-      setFilterError('Введите минимум два символа для поиска.')
-      return
-    }
-    if (filters.from && filters.to && filters.to < filters.from) {
-      setFilterError('Конец интервала не может быть раньше начала.')
-      return
-    }
-    setFilterError('')
-    collection.applyFilters({
-      search: search || undefined,
-      status_filter: filters.status || undefined,
-      start_date_from: filters.from || undefined,
-      start_date_to: filters.to || undefined,
-    })
-  }
-
-  function changeFilter<Key extends keyof typeof blank>(key: Key, value: (typeof blank)[Key]) {
-    setFilters((current) => ({ ...current, [key]: value }))
-    setFilterError('')
-  }
 
   const actions: Column<DevelopmentPlan, PlanSort> = {
     key: 'actions', title: 'Действия',
@@ -76,24 +63,10 @@ export function PlansList() {
         <div><h1>Планы развития</h1><p>Ваши индивидуальные планы и планы сотрудников, к которым у вас есть доступ.</p></div>
         <ButtonLink to="/development-plans/new">Создать ИПР</ButtonLink>
       </div>
-      <form className={`${styles.panel} ${styles.filters}`} onSubmit={applyFilters}>
-        <div className={styles.search}>
-          <Input label="Поиск" type="search" placeholder="Цель или комментарий" value={filters.search} onChange={(event) => changeFilter('search', event.target.value)} />
-        </div>
-        <Select label="Статус" value={filters.status} onChange={(event) => changeFilter('status', event.target.value as PlanStatus | '')}>
-          <option value="">Все статусы</option>
-          {Object.entries(planStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </Select>
-        <Input label="Дата начала от" type="date" max="9999-12-31" value={filters.from} onChange={(event) => changeFilter('from', event.target.value)} />
-        <Input label="Дата начала до" type="date" max="9999-12-31" value={filters.to} onChange={(event) => changeFilter('to', event.target.value)} />
-        <Button type="submit">Применить</Button>
-        <Button variant="secondary" onClick={() => {
-          setFilters(blank)
-          setFilterError('')
-          collection.applyFilters(initialFilters)
-        }}>Сбросить</Button>
-        {filterError && <p role="alert" className={styles.filterError}>{filterError}</p>}
-      </form>
+      <FiltersPanel
+        definition={filterDefinition} values={collection.filters}
+        onChange={collection.changeFilters} onReset={collection.resetFilters}
+      />
       <CollectionTable collection={collection} columns={[...baseColumns, actions]} label="Список планов развития" />
     </>
   )

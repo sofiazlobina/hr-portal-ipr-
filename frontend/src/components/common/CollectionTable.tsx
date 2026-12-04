@@ -5,10 +5,10 @@ import type { Column } from '../ui/Table'
 import { Loading, RequestError } from './RequestState'
 import styles from './Workspace.module.css'
 
-export function CollectionTable<Row extends { id: number }, Field extends string, Filters extends object>({
+export function CollectionTable<Row extends { id: number }, Field extends string>({
   collection, columns, label,
 }: {
-  collection: ReturnType<typeof useCollection<Row, Field, Filters>>
+  collection: ReturnType<typeof useCollection<Row, Field>>
   columns: readonly Column<Row, Field>[]
   label: string
 }) {
@@ -17,7 +17,16 @@ export function CollectionTable<Row extends { id: number }, Field extends string
   if (result.data === undefined) return <RequestError message={result.error} retry={refresh} />
 
   const { items, page, total, total_pages: totalPages } = result.data
-  if (!items.length) return <p className={styles.state} role="status">Записи не найдены.</p>
+  if (!items.length) {
+    return (
+      <div className={styles.state}>
+        <p role="status">Записи не найдены.</p>
+        {Object.keys(collection.filters).length > 0 && (
+          <p>Попробуйте сбросить фильтры.</p>
+        )}
+      </div>
+    )
+  }
 
   return (
     <section className={styles.panel} aria-label={label}>

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import Optional
 
@@ -6,6 +7,7 @@ from app.database import get_db
 from app.models import Competency, PlanCompetency, User
 from app.schemas.competency import CompetencyCreate, CompetencyUpdate, CompetencyResponse
 from app.schemas.common import PaginatedResponse 
+from app.utils.list_filters import filter_id_range
 from app.utils.security import get_current_user
 from app.services.plans import fail, save
 
@@ -43,6 +45,9 @@ def get_competencies(
     per_page: int = Query(10, ge=1, le=100, description="Записей на странице (макс. 100)"),
     sort_by: str = Query("id", description="Поле сортировки"),
     sort_order: str = Query("asc", pattern="^(asc|desc)$", description="Направление сортировки"),
+    has_description: Optional[bool] = Query(None, description="Наличие непустого описания"),
+    min_id: Optional[int] = Query(None, ge=1, le=2147483647, description="Минимальный ID"),
+    max_id: Optional[int] = Query(None, ge=1, le=2147483647, description="Максимальный ID"),
     search: Optional[str] = Query(None, min_length=2, description="Поиск по названию и описанию"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -56,6 +61,11 @@ def get_competencies(
 
     # 2. Базовый запрос
     query = db.query(Competency)
+
+    query = filter_id_range(query, Competency.id, min_id, max_id)
+    if has_description is not None:
+        described = func.coalesce(func.btrim(Competency.description), "") != ""
+        query = query.filter(described if has_description else ~described)
 
     # 3. Поиск ILIKE (регистр не важен)
     if search:

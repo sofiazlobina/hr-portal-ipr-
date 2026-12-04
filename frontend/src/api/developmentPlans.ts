@@ -5,6 +5,8 @@ import type { DevelopmentPlan, PlanPeriod, PlanStatus } from '../types/hr'
 export type PlanSort = 'id' | 'status' | 'start_date' | 'created_at'
 
 export interface PlanFilters {
+  min_id?: string
+  max_id?: string
   status_filter?: PlanStatus
   start_date_from?: string
   start_date_to?: string
@@ -23,6 +25,19 @@ export const developmentPlansApi = {
   },
   async update(id: number, values: PlanPeriod) {
     return (await apiClient.put<DevelopmentPlan>(`/development-plans/${id}`, values)).data
+  },
+  async submit(id: number) {
+    return (await apiClient.patch<DevelopmentPlan>(`/development-plans/${id}/submit`)).data
+  },
+  async decide(id: number, decision: 'approve' | 'reject', comment: string) {
+    return (await apiClient.patch<DevelopmentPlan>(`/development-plans/${id}/${decision}`, {
+      manager_comment: comment || null,
+    })).data
+  },
+  async completeActivity(planId: number, activityId: number) {
+    return (await apiClient.patch<DevelopmentPlan>(`/development-plans/${planId}/complete-activity`, {
+      activity_id: activityId,
+    })).data
   },
   async delete(id: number) {
     await apiClient.delete(`/development-plans/${id}`)

@@ -15,6 +15,7 @@ from app.schemas.development_plan import (
     PlanCompetencyCreate, PlanCompetencyUpdate, PlanCompetencyResponse, PlanStatus,
 )
 from app.services import plans as service
+from app.utils.list_filters import filter_id_range
 from app.utils.security import get_current_user
 
 router = APIRouter(prefix='/development-plans', tags=['Development Plans'])
@@ -35,6 +36,8 @@ def get_plans(
     status_filter: Optional[PlanStatus] = Query(None, description="Фильтр по статусу"),
     start_date_from: Optional[date] = Query(None, description="Дата начала ИПР от"),
     start_date_to: Optional[date] = Query(None, description="Дата начала ИПР до"),
+    min_id: Optional[int] = Query(None, ge=1, le=2147483647, description="Минимальный ID"),
+    max_id: Optional[int] = Query(None, ge=1, le=2147483647, description="Максимальный ID"),
     search: Optional[str] = Query(None, min_length=2, description="Поиск по описанию целей или комментарию"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -51,6 +54,9 @@ def get_plans(
         DevelopmentPlan.employee_id.in_(service.visible_employee_ids(db, current_user))
     )
 
+    if start_date_from and start_date_to and start_date_from > start_date_to:
+        raise HTTPException(status_code=400, detail="Дата начала интервала не может быть позже даты окончания")
+    query = filter_id_range(query, DevelopmentPlan.id, min_id, max_id)
     if status_filter:
         query = query.filter(DevelopmentPlan.status == status_filter)
     if start_date_from:
@@ -371,9 +377,7 @@ def delete_plan_competency(plan_id: int, competency_id: int, db: Session = Depen
 
 @router.patch('/{plan_id}/submit', response_model=DevelopmentPlanResponse, summary='Отправить заполненный черновик руководителю')
 def submit_plan(plan_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    plan = service.draft(db, plan_id, current_user)
-    service.submit(db, plan)
-    return plan
+    return service.submit(db, plan_id, current_user)
 
 
 @router.patch('/{plan_id}/approve', response_model=DevelopmentPlanResponse, summary='Утвердить ИПР прямого подчинённого')

@@ -4,8 +4,15 @@ import type { Competency, CompetencyInput } from '../types/hr'
 
 export type CompetencySort = 'id' | 'name'
 
+interface CompetencyFilters {
+  search?: string
+  has_description?: 'true' | 'false'
+  min_id?: string
+  max_id?: string
+}
+
 export const competenciesApi = {
-  async getAll(params: ListParams<CompetencySort> & { search?: string }, signal: AbortSignal) {
+  async getAll(params: ListParams<CompetencySort> & CompetencyFilters, signal: AbortSignal) {
     return (await apiClient.get<Page<Competency>>('/competencies/', { params, signal })).data
   },
   async getById(id: number, signal: AbortSignal) {

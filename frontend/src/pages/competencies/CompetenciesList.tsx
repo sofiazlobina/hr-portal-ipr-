@@ -1,18 +1,28 @@
-import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { competenciesApi } from '../../api/competencies'
 import type { CompetencySort } from '../../api/competencies'
 import { CollectionTable } from '../../components/common/CollectionTable'
+import { FiltersPanel } from '../../components/common/FiltersPanel'
 import { Button, ButtonLink } from '../../components/ui/Button'
-import { Input } from '../../components/ui/Input'
 import type { Column } from '../../components/ui/Table'
 import { useAuth } from '../../hooks/useAuth'
 import { useCollection } from '../../hooks/useCollection'
 import { useDelete } from '../../hooks/useDelete'
 import type { Competency } from '../../types/hr'
+import { idRange } from '../../utils/filters'
+import type { FilterDefinition } from '../../utils/filters'
 import styles from '../../components/common/Workspace.module.css'
 
-const initialFilters: { search?: string } = {}
+const sortFields: readonly CompetencySort[] = ['id', 'name']
+const filterDefinition: FilterDefinition = {
+  searchPlaceholder: 'Название или описание',
+  controls: [
+    {
+      kind: 'select', key: 'has_description', label: 'Описание', allLabel: 'Все записи',
+      options: [{ value: 'true', label: 'С описанием' }, { value: 'false', label: 'Без описания' }],
+    },
+    idRange,
+  ],
+}
 const baseColumns: Column<Competency, CompetencySort>[] = [
   { key: 'id', title: 'ID', sortBy: 'id', render: (row) => row.id },
   { key: 'name', title: 'Название', sortBy: 'name', render: (row) => <strong>{row.name}</strong> },
@@ -22,21 +32,8 @@ const baseColumns: Column<Competency, CompetencySort>[] = [
 export function CompetenciesList() {
   const { user } = useAuth()
   const canManage = user?.role === 'hr'
-  const [search, setSearch] = useState('')
-  const [searchError, setSearchError] = useState('')
-  const collection = useCollection(competenciesApi.getAll, 'id', initialFilters)
+  const collection = useCollection(competenciesApi.getAll, sortFields, filterDefinition)
   const { deletingId, deleteRecord } = useDelete(competenciesApi.delete, collection.refresh, 'Компетенция удалена.')
-
-  function applySearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const value = search.trim()
-    if (value.length === 1) {
-      setSearchError('Введите минимум два символа для поиска.')
-      return
-    }
-    setSearchError('')
-    collection.applyFilters({ search: value || undefined })
-  }
 
   const actions: Column<Competency, CompetencySort> = {
     key: 'actions', title: 'Действия',
@@ -56,20 +53,10 @@ export function CompetenciesList() {
         <div><h1>Компетенции</h1><p>Справочник навыков для планов развития.</p></div>
         {canManage && <ButtonLink to="/competencies/new">Добавить компетенцию</ButtonLink>}
       </div>
-      <form className={`${styles.panel} ${styles.filters}`} onSubmit={applySearch} noValidate>
-        <div className={styles.search}>
-          <Input label="Поиск" type="search" placeholder="Название или описание" value={search} error={searchError} onChange={(event) => {
-            setSearch(event.target.value)
-            setSearchError('')
-          }} />
-        </div>
-        <Button type="submit">Найти</Button>
-        <Button variant="secondary" onClick={() => {
-          setSearch('')
-          setSearchError('')
-          collection.applyFilters(initialFilters)
-        }}>Сбросить</Button>
-      </form>
+      <FiltersPanel
+        definition={filterDefinition} values={collection.filters}
+        onChange={collection.changeFilters} onReset={collection.resetFilters}
+      />
       <CollectionTable collection={collection} columns={canManage ? [...baseColumns, actions] : baseColumns} label="Список компетенций" />
     </>
   )

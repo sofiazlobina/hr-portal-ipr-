@@ -1,9 +1,16 @@
 """Права, бизнес-правила и транзакции ИПР."""
+import logging
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
+from app.exceptions.custom_exceptions import BusinessLogicError, ConflictError, ForbiddenError, NotFoundError
 from app.models import DevelopmentPlan, Goal, User
+from app.schemas.development_plan import DevelopmentPlanResponse
+
+
+logger = logging.getLogger('uvicorn.error.ipr')
 
 
 def fail(message, status=400):
@@ -29,15 +36,15 @@ def visible_employee_ids(db, user):
 def get_plan(db, plan_id, user, *, edit=False, lock=False):
     query = db.query(DevelopmentPlan).filter(DevelopmentPlan.id == plan_id)
     if lock:
-        query = query.with_for_update()
+        query = query.populate_existing().with_for_update()
     plan = loaded(query).first()
     if plan is None:
-        fail('ИПР не найден', 404)
+        raise NotFoundError('ИПР')
     if edit:
         if plan.employee_id != user.id:
-            fail('Изменять ИПР может только его владелец', 403)
+            raise ForbiddenError('Изменять ИПР может только его владелец')
     elif plan.employee_id not in visible_employee_ids(db, user):
-        fail('Нет доступа к этому ИПР', 403)
+        raise ForbiddenError('Нет доступа к этому ИПР')
     return plan
 
 
@@ -64,13 +71,13 @@ def get_activity(goal, activity_id):
 
 def validate_dates(plan):
     if plan.end_date < plan.start_date:
-        fail('Дата окончания не может быть раньше даты начала')
+        raise BusinessLogicError('Дата окончания не может быть раньше даты начала')
     for goal in plan.goals:
         if not plan.start_date <= goal.deadline <= plan.end_date:
-            fail('Срок каждой цели должен находиться в периоде ИПР')
+            raise BusinessLogicError('Срок каждой цели должен находиться в периоде ИПР')
         for activity in goal.activities:
             if not plan.start_date <= activity.deadline <= goal.deadline:
-                fail('Срок мероприятия должен быть между началом ИПР и сроком цели')
+                raise BusinessLogicError('Срок мероприятия должен быть между началом ИПР и сроком цели')
 
 
 def save(db, plan=None):
@@ -78,53 +85,104 @@ def save(db, plan=None):
         plan.updated_at = datetime.now(timezone.utc)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as error:
         db.rollback()
-        fail('Изменение конфликтует с данными в базе', 409)
+        raise ConflictError('Изменение конфликтует с данными в базе') from error
 
 
-def submit(db, plan):
-    owner = db.get(User, plan.employee_id)
-    manager = db.get(User, owner.manager_id) if owner.manager_id else None
-    if manager is None or not manager.is_active or manager.role != 'manager' or manager.id == owner.id:
-        fail('Нужен действующий непосредственный руководитель с ролью manager')
-    if not plan.goals or any(not g.activities for g in plan.goals) or not plan.competencies:
-        fail('Нужны хотя бы одна цель, мероприятие у каждой цели и одна компетенция')
+@contextmanager
+def rollback_on_error(db):
+    try:
+        yield
+    except Exception:
+        db.rollback()
+        raise
+
+
+def commit_plan_change(db, plan):
+    plan.updated_at = datetime.now(timezone.utc)
+    # Фиксируем состояние этого запроса до освобождения блокировки.
+    result = DevelopmentPlanResponse.model_validate(plan)
+    save(db)
+    return result
+
+
+def apply_submission(plan, manager):
+    if plan.status != 'draft':
+        raise BusinessLogicError('Отправить на согласование можно только черновик')
+    if manager is None or not manager.is_active or manager.role != 'manager' or manager.id == plan.employee_id:
+        raise BusinessLogicError('Нужен действующий непосредственный руководитель с ролью manager')
+    if not plan.goals or any(not goal.activities for goal in plan.goals) or not plan.competencies:
+        raise BusinessLogicError('Нужны хотя бы одна цель, мероприятие у каждой цели и одна компетенция')
     validate_dates(plan)
     plan.status = 'pending'
-    save(db, plan)
+
+
+def submit(db, plan_id, user):
+    with rollback_on_error(db):
+        plan = get_plan(db, plan_id, user, edit=True, lock=True)
+        manager = db.get(User, user.manager_id) if user.manager_id else None
+        apply_submission(plan, manager)
+        manager_id = manager.id
+        result = commit_plan_change(db, plan)
+    logger.info('Plan submitted: plan_id=%s employee_id=%s manager_id=%s',
+                plan_id, result.employee_id, manager_id)
+    return result
+
+
+def apply_decision(plan, reviewer, manager_id, status, comment):
+    if reviewer.role != 'manager' or reviewer.id == plan.employee_id or manager_id != reviewer.id:
+        raise ForbiddenError('Решение принимает непосредственный руководитель, самосогласование запрещено')
+    if plan.status != 'pending':
+        raise BusinessLogicError('Решение возможно только для плана в статусе pending')
+    if status == 'rejected' and not (comment and comment.strip()):
+        raise BusinessLogicError('При отклонении ИПР нужен комментарий')
+    plan.status = status
+    plan.manager_comment = comment
 
 
 def decision(db, plan_id, user, status, comment):
-    plan = get_plan(db, plan_id, user, lock=True)
-    owner = db.get(User, plan.employee_id)
-    if user.role != 'manager' or user.id == plan.employee_id or owner.manager_id != user.id:
-        fail('Решение принимает непосредственный руководитель, самосогласование запрещено', 403)
-    if plan.status != 'pending':
-        fail('Решение возможно только для плана в статусе pending')
-    plan.status = status
-    plan.manager_comment = comment
-    save(db, plan)
-    return plan
+    with rollback_on_error(db):
+        plan = get_plan(db, plan_id, user, lock=True)
+        owner = db.get(User, plan.employee_id)
+        reviewer_id = user.id
+        apply_decision(plan, user, owner.manager_id, status, comment)
+        result = commit_plan_change(db, plan)
+    logger.info('Plan reviewed: plan_id=%s reviewer_id=%s status=%s', plan_id, reviewer_id, result.status)
+    return result
+
+
+def apply_completion(plan, activity_id, completed_on, today):
+    if plan.status != 'approved':
+        raise BusinessLogicError('Отмечать выполнение можно только в утверждённом плане')
+
+    activities = [activity for goal in plan.goals for activity in goal.activities]
+    activity = next((entry for entry in activities if entry.id == activity_id), None)
+    if activity is None:
+        raise NotFoundError('Пункт ИПР', activity_id)
+    if activity.status == 'completed':
+        raise BusinessLogicError('Мероприятие уже выполнено')
+    if not plan.start_date <= completed_on <= today:
+        raise BusinessLogicError('Дата выполнения должна быть от начала ИПР до сегодняшнего дня')
+
+    activity.status = 'completed'
+    activity.completion_date = completed_on
+    if all(entry.status == 'completed' for entry in activities):
+        plan.status = 'completed'
 
 
 def complete(db, plan_id, user, request):
-    plan = get_plan(db, plan_id, user, edit=True, lock=True)
-    if plan.status != 'approved':
-        fail('Отмечать выполнение можно только в утверждённом плане')
-    activity = next((a for g in plan.goals for a in g.activities if a.id == request.activity_id), None)
-    if activity is None:
-        fail('Мероприятие не найдено в этом ИПР', 404)
-    if activity.status == 'completed':
-        fail('Мероприятие уже выполнено')
-    completed_on = request.completion_date or date.today()
-    if not plan.start_date <= completed_on <= date.today():
-        fail('Дата выполнения должна быть от начала ИПР до сегодняшнего дня')
-    activity.status = 'completed'
-    activity.completion_date = completed_on
-    activities = [a for g in plan.goals for a in g.activities]
-    if activities and all(a.status == 'completed' for a in activities):
-        plan.status = 'completed'
-    # Отметка мероприятия и завершение ИПР сохраняются одним commit.
-    save(db, plan)
-    return plan
+    today = date.today()
+    completed_on = request.completion_date or today
+
+    with rollback_on_error(db):
+        # Все изменения одного ИПР проходят под блокировкой его строки.
+        plan = get_plan(db, plan_id, user, edit=True, lock=True)
+        apply_completion(plan, request.activity_id, completed_on, today)
+        result = commit_plan_change(db, plan)
+
+    logger.info(
+        'Activity completed: plan_id=%s activity_id=%s employee_id=%s plan_status=%s',
+        plan_id, request.activity_id, result.employee_id, result.status,
+    )
+    return result

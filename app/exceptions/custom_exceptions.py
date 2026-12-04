@@ -24,7 +24,7 @@ class NotFoundError(BaseAppException):
 
 
 class ConflictError(BaseAppException):
-    """Конфликт данных — дубликат, нарушение уникальности (409)."""
+    """Конфликт данных - дубликат, нарушение уникальности (409)."""
     error_code = "CONFLICT"
     
     def __init__(self, detail: str, field: str = None):

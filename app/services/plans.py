@@ -1,9 +1,15 @@
 """Права, бизнес-правила и транзакции ИПР."""
+import logging
 from datetime import date, datetime, timezone
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
+from app.exceptions.custom_exceptions import BusinessLogicError, ConflictError, NotFoundError
 from app.models import DevelopmentPlan, Goal, User
+from app.schemas.development_plan import DevelopmentPlanResponse
+
+
+logger = logging.getLogger('uvicorn.error.ipr')
 
 
 def fail(message, status=400):
@@ -29,7 +35,7 @@ def visible_employee_ids(db, user):
 def get_plan(db, plan_id, user, *, edit=False, lock=False):
     query = db.query(DevelopmentPlan).filter(DevelopmentPlan.id == plan_id)
     if lock:
-        query = query.with_for_update()
+        query = query.populate_existing().with_for_update()
     plan = loaded(query).first()
     if plan is None:
         fail('ИПР не найден', 404)
@@ -78,9 +84,9 @@ def save(db, plan=None):
         plan.updated_at = datetime.now(timezone.utc)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as error:
         db.rollback()
-        fail('Изменение конфликтует с данными в базе', 409)
+        raise ConflictError('Изменение конфликтует с данными в базе') from error
 
 
 def submit(db, plan):
@@ -109,22 +115,44 @@ def decision(db, plan_id, user, status, comment):
 
 
 def complete(db, plan_id, user, request):
-    plan = get_plan(db, plan_id, user, edit=True, lock=True)
-    if plan.status != 'approved':
-        fail('Отмечать выполнение можно только в утверждённом плане')
-    activity = next((a for g in plan.goals for a in g.activities if a.id == request.activity_id), None)
-    if activity is None:
-        fail('Мероприятие не найдено в этом ИПР', 404)
-    if activity.status == 'completed':
-        fail('Мероприятие уже выполнено')
-    completed_on = request.completion_date or date.today()
-    if not plan.start_date <= completed_on <= date.today():
-        fail('Дата выполнения должна быть от начала ИПР до сегодняшнего дня')
-    activity.status = 'completed'
-    activity.completion_date = completed_on
-    activities = [a for g in plan.goals for a in g.activities]
-    if activities and all(a.status == 'completed' for a in activities):
-        plan.status = 'completed'
-    # Отметка мероприятия и завершение ИПР сохраняются одним commit.
-    save(db, plan)
-    return plan
+    today = date.today()
+    completed_on = request.completion_date or today
+    date_error = 'Дата выполнения должна быть от начала ИПР до сегодняшнего дня'
+
+    try:
+        if completed_on > today:
+            raise BusinessLogicError(date_error)
+
+        # План блокируется до загрузки мероприятий. Все изменения одного ИПР
+        # проходят последовательно и проверяются по актуальному состоянию.
+        plan = get_plan(db, plan_id, user, edit=True, lock=True)
+        if plan.status != 'approved':
+            raise BusinessLogicError('Отмечать выполнение можно только в утверждённом плане')
+
+        activities = [activity for goal in plan.goals for activity in goal.activities]
+        activity = next((entry for entry in activities if entry.id == request.activity_id), None)
+        if activity is None:
+            raise NotFoundError('Пункт ИПР', request.activity_id)
+        if activity.status == 'completed':
+            raise BusinessLogicError('Мероприятие уже выполнено')
+        if completed_on < plan.start_date:
+            raise BusinessLogicError(date_error)
+
+        activity.status = 'completed'
+        activity.completion_date = completed_on
+        if all(entry.status == 'completed' for entry in activities):
+            plan.status = 'completed'
+
+        plan.updated_at = datetime.now(timezone.utc)
+        # Ответ фиксирует состояние этой транзакции до освобождения блокировки.
+        result = DevelopmentPlanResponse.model_validate(plan)
+        save(db)
+    except Exception:
+        db.rollback()
+        raise
+
+    logger.info(
+        'Activity completed: plan_id=%s activity_id=%s employee_id=%s plan_status=%s',
+        plan_id, request.activity_id, result.employee_id, result.status,
+    )
+    return result

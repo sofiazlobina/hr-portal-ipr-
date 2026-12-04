@@ -26,6 +26,11 @@ export const developmentPlansApi = {
   async update(id: number, values: PlanPeriod) {
     return (await apiClient.put<DevelopmentPlan>(`/development-plans/${id}`, values)).data
   },
+  async completeActivity(planId: number, activityId: number) {
+    return (await apiClient.patch<DevelopmentPlan>(`/development-plans/${planId}/complete-activity`, {
+      activity_id: activityId,
+    })).data
+  },
   async delete(id: number) {
     await apiClient.delete(`/development-plans/${id}`)
   },

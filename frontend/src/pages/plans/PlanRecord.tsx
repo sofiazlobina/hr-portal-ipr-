@@ -1,11 +1,13 @@
 import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
+import { ApiError, errorMessage } from '../../api/client'
 import { developmentPlansApi } from '../../api/developmentPlans'
 import { Loading, RequestError } from '../../components/common/RequestState'
 import { Button, ButtonLink } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { useAuth } from '../../hooks/useAuth'
+import { useNotification } from '../../hooks/useNotification'
 import { useRemote } from '../../hooks/useRemote'
 import { useSave } from '../../hooks/useSave'
 import { planStatuses } from '../../types/hr'
@@ -33,7 +35,9 @@ function RecordLoader({ id, mode }: { id: number; mode: 'form' | 'details' }) {
 
   const plan = result.data
   const canEdit = plan.employee_id === user?.id && plan.status === 'draft'
-  if (mode === 'details') return <Details plan={plan} canEdit={canEdit} />
+  if (mode === 'details') {
+    return <Details initialPlan={plan} canEdit={canEdit} owner={plan.employee_id === user?.id} refresh={refresh} />
+  }
   if (!canEdit) {
     return <div className={styles.state}><p>Редактировать ИПР может владелец черновика.</p><ButtonLink to={`${listPath}/${id}`}>Открыть ИПР</ButtonLink></div>
   }
@@ -96,7 +100,31 @@ function Editor({ plan }: { plan?: DevelopmentPlan }) {
   )
 }
 
-function Details({ plan, canEdit }: { plan: DevelopmentPlan; canEdit: boolean }) {
+function Details({ initialPlan, canEdit, owner, refresh }: {
+  initialPlan: DevelopmentPlan
+  canEdit: boolean
+  owner: boolean
+  refresh: () => void
+}) {
+  const [plan, setPlan] = useState(initialPlan)
+  const [pendingActivity, setPendingActivity] = useState<number | null>(null)
+  const notify = useNotification()
+
+  async function completeActivity(id: number) {
+    if (pendingActivity !== null) return
+    setPendingActivity(id)
+    try {
+      const updated = await developmentPlansApi.completeActivity(plan.id, id)
+      setPlan(updated)
+      notify(updated.status === 'completed' ? 'Мероприятие выполнено. ИПР завершён.' : 'Мероприятие выполнено.', 'success')
+    } catch (error) {
+      notify(errorMessage(error), 'error')
+      if (error instanceof ApiError && [400, 409].includes(error.status ?? 0)) refresh()
+    } finally {
+      setPendingActivity(null)
+    }
+  }
+
   return (
     <>
       <div className={styles.heading}>
@@ -122,7 +150,12 @@ function Details({ plan, canEdit }: { plan: DevelopmentPlan; canEdit: boolean })
               {goal.activities.length > 0 && <ul>{goal.activities.map((activity) => (
                 <li key={activity.id}>
                   {activityTypes[activity.type]} · {activity.description} · до {formatDate(activity.deadline)}
-                  {activity.status === 'completed' ? ' · выполнено' : ''}
+                  {activity.completion_date && ` · выполнено ${formatDate(activity.completion_date)}`}
+                  {owner && plan.status === 'approved' && activity.status === 'planned' && (
+                    <Button variant="secondary" className={styles.activityAction} disabled={pendingActivity !== null} onClick={() => void completeActivity(activity.id)}>
+                      {pendingActivity === activity.id ? 'Сохранение…' : 'Отметить выполненным'}
+                    </Button>
+                  )}
                 </li>
               ))}</ul>}
             </li>

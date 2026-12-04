@@ -4,8 +4,14 @@ import type { Department } from '../types/hr'
 
 export type DepartmentSort = 'id' | 'name'
 
+interface DepartmentFilters {
+  search?: string
+  min_id?: string
+  max_id?: string
+}
+
 export const departmentsApi = {
-  async getAll(params: ListParams<DepartmentSort>, signal: AbortSignal) {
+  async getAll(params: ListParams<DepartmentSort> & DepartmentFilters, signal: AbortSignal) {
     return (await apiClient.get<Page<Department>>('/departments/', { params, signal })).data
   },
 }

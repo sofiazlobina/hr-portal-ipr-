@@ -7,6 +7,7 @@ from app.database import get_db
 from app.models import Competency, PlanCompetency, User
 from app.schemas.competency import CompetencyCreate, CompetencyUpdate, CompetencyResponse
 from app.schemas.common import PaginatedResponse 
+from app.utils.list_filters import filter_id_range
 from app.utils.security import get_current_user
 from app.services.plans import fail, save
 
@@ -61,12 +62,7 @@ def get_competencies(
     # 2. Базовый запрос
     query = db.query(Competency)
 
-    if min_id is not None and max_id is not None and min_id > max_id:
-        raise HTTPException(status_code=400, detail="Минимальный ID не может быть больше максимального")
-    if min_id is not None:
-        query = query.filter(Competency.id >= min_id)
-    if max_id is not None:
-        query = query.filter(Competency.id <= max_id)
+    query = filter_id_range(query, Competency.id, min_id, max_id)
     if has_description is not None:
         described = func.coalesce(func.btrim(Competency.description), "") != ""
         query = query.filter(described if has_description else ~described)

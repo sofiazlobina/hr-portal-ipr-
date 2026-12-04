@@ -5,7 +5,7 @@ import { ApiError, errorMessage } from '../../api/client'
 import { developmentPlansApi } from '../../api/developmentPlans'
 import { Loading, RequestError } from '../../components/common/RequestState'
 import { Button, ButtonLink } from '../../components/ui/Button'
-import { Input } from '../../components/ui/Input'
+import { Input, Textarea } from '../../components/ui/Input'
 import { useAuth } from '../../hooks/useAuth'
 import { useNotification } from '../../hooks/useNotification'
 import { useRemote } from '../../hooks/useRemote'
@@ -36,7 +36,9 @@ function RecordLoader({ id, mode }: { id: number; mode: 'form' | 'details' }) {
   const plan = result.data
   const canEdit = plan.employee_id === user?.id && plan.status === 'draft'
   if (mode === 'details') {
-    return <Details initialPlan={plan} canEdit={canEdit} owner={plan.employee_id === user?.id} refresh={refresh} />
+    return (
+      <Details initialPlan={plan} viewerId={user?.id} manager={user?.role === 'manager'} refresh={refresh} />
+    )
   }
   if (!canEdit) {
     return <div className={styles.state}><p>Редактировать ИПР может владелец черновика.</p><ButtonLink to={`${listPath}/${id}`}>Открыть ИПР</ButtonLink></div>
@@ -100,29 +102,45 @@ function Editor({ plan }: { plan?: DevelopmentPlan }) {
   )
 }
 
-function Details({ initialPlan, canEdit, owner, refresh }: {
+type ReviewDecision = 'approve' | 'reject'
+type WorkflowAction = 'submit' | ReviewDecision | number
+
+function Details({ initialPlan, viewerId, manager, refresh }: {
   initialPlan: DevelopmentPlan
-  canEdit: boolean
-  owner: boolean
+  viewerId: number | undefined
+  manager: boolean
   refresh: () => void
 }) {
   const [plan, setPlan] = useState(initialPlan)
-  const [pendingActivity, setPendingActivity] = useState<number | null>(null)
+  const [pending, setPending] = useState<WorkflowAction | null>(null)
   const notify = useNotification()
+  const owner = plan.employee_id === viewerId
+  const canEdit = owner && plan.status === 'draft'
+  const canReview = manager && !owner && plan.status === 'pending'
 
-  async function completeActivity(id: number) {
-    if (pendingActivity !== null) return
-    setPendingActivity(id)
+  async function run(
+    action: WorkflowAction,
+    request: () => Promise<DevelopmentPlan>,
+    message: string | ((updated: DevelopmentPlan) => string),
+  ) {
+    if (pending !== null) return
+    setPending(action)
     try {
-      const updated = await developmentPlansApi.completeActivity(plan.id, id)
+      const updated = await request()
       setPlan(updated)
-      notify(updated.status === 'completed' ? 'Мероприятие выполнено. ИПР завершён.' : 'Мероприятие выполнено.', 'success')
+      notify(typeof message === 'string' ? message : message(updated), 'success')
     } catch (error) {
       notify(errorMessage(error), 'error')
       if (error instanceof ApiError && [400, 409].includes(error.status ?? 0)) refresh()
     } finally {
-      setPendingActivity(null)
+      setPending(null)
     }
+  }
+
+  function completeActivity(id: number) {
+    return run(id, () => developmentPlansApi.completeActivity(plan.id, id), (updated) => (
+      updated.status === 'completed' ? 'Мероприятие выполнено. ИПР завершён.' : 'Мероприятие выполнено.'
+    ))
   }
 
   return (
@@ -131,17 +149,30 @@ function Details({ initialPlan, canEdit, owner, refresh }: {
         <h1>ИПР №{plan.id}</h1>
         <div className={styles.actions}>
           <ButtonLink variant="secondary" to={listPath}>К списку</ButtonLink>
-          {canEdit && <ButtonLink to={`${listPath}/${plan.id}/edit`}>Редактировать</ButtonLink>}
+          {canEdit && (
+            <>
+              <ButtonLink variant="secondary" to={`${listPath}/${plan.id}/edit`}>Редактировать</ButtonLink>
+              <Button disabled={pending !== null} onClick={() => void run(
+                'submit', () => developmentPlansApi.submit(plan.id), 'ИПР отправлен на согласование.',
+              )}>Отправить на согласование</Button>
+            </>
+          )}
         </div>
       </div>
       <section className={`${styles.panel} ${styles.details}`} aria-label="Содержание ИПР">
         <dl className={styles.meta}>
           <div><dt>Статус</dt><dd><span className={styles.badge}>{planStatuses[plan.status]}</span></dd></div>
           <div><dt>Сотрудник</dt><dd>№{plan.employee_id}</dd></div>
-          <div><dt>Период</dt><dd>{formatDate(plan.start_date)} – {formatDate(plan.end_date)}</dd></div>
+          <div><dt>Период</dt><dd>{formatDate(plan.start_date)} - {formatDate(plan.end_date)}</dd></div>
           <div><dt>Прогресс</dt><dd>{formatProgress(plan.progress)}</dd></div>
           {plan.manager_comment && <div><dt>Комментарий руководителя</dt><dd>{plan.manager_comment}</dd></div>}
         </dl>
+        {canReview && (
+          <ReviewControls busy={pending !== null} onDecision={(decision, comment) => void run(
+            decision, () => developmentPlansApi.decide(plan.id, decision, comment),
+            decision === 'approve' ? 'ИПР утверждён.' : 'ИПР отклонён.',
+          )} />
+        )}
         <div>
           <h2>Цели и мероприятия</h2>
           {plan.goals.length ? <ul>{plan.goals.map((goal) => (
@@ -152,8 +183,8 @@ function Details({ initialPlan, canEdit, owner, refresh }: {
                   {activityTypes[activity.type]} · {activity.description} · до {formatDate(activity.deadline)}
                   {activity.completion_date && ` · выполнено ${formatDate(activity.completion_date)}`}
                   {owner && plan.status === 'approved' && activity.status === 'planned' && (
-                    <Button variant="secondary" className={styles.activityAction} disabled={pendingActivity !== null} onClick={() => void completeActivity(activity.id)}>
-                      {pendingActivity === activity.id ? 'Сохранение…' : 'Отметить выполненным'}
+                    <Button variant="secondary" className={styles.activityAction} disabled={pending !== null} onClick={() => void completeActivity(activity.id)}>
+                      {pending === activity.id ? 'Сохранение…' : 'Отметить выполненным'}
                     </Button>
                   )}
                 </li>
@@ -169,5 +200,36 @@ function Details({ initialPlan, canEdit, owner, refresh }: {
         </div>
       </section>
     </>
+  )
+}
+
+function ReviewControls({ busy, onDecision }: {
+  busy: boolean
+  onDecision: (decision: ReviewDecision, comment: string) => void
+}) {
+  const [comment, setComment] = useState('')
+  const [error, setError] = useState('')
+
+  function decide(decision: ReviewDecision) {
+    const text = comment.trim()
+    if (decision === 'reject' && !text) {
+      setError('Укажите причину отклонения.')
+      return
+    }
+    setError('')
+    onDecision(decision, text)
+  }
+
+  return (
+    <section aria-label="Решение по ИПР" className={styles.review}>
+      <Textarea label="Комментарий к решению" value={comment} error={error} disabled={busy} rows={3} onChange={(event) => {
+        setComment(event.target.value)
+        setError('')
+      }} />
+      <div className={styles.actions}>
+        <Button disabled={busy} onClick={() => decide('approve')}>Утвердить</Button>
+        <Button variant="danger" disabled={busy} onClick={() => decide('reject')}>Отклонить</Button>
+      </div>
+    </section>
   )
 }

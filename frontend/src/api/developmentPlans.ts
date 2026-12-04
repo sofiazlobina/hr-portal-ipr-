@@ -26,6 +26,14 @@ export const developmentPlansApi = {
   async update(id: number, values: PlanPeriod) {
     return (await apiClient.put<DevelopmentPlan>(`/development-plans/${id}`, values)).data
   },
+  async submit(id: number) {
+    return (await apiClient.patch<DevelopmentPlan>(`/development-plans/${id}/submit`)).data
+  },
+  async decide(id: number, decision: 'approve' | 'reject', comment: string) {
+    return (await apiClient.patch<DevelopmentPlan>(`/development-plans/${id}/${decision}`, {
+      manager_comment: comment || null,
+    })).data
+  },
   async completeActivity(planId: number, activityId: number) {
     return (await apiClient.patch<DevelopmentPlan>(`/development-plans/${planId}/complete-activity`, {
       activity_id: activityId,

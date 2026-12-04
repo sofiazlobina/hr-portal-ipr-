@@ -13,7 +13,7 @@ class Department(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), unique=True, nullable=False)
 
-    # Связь: один отдел — много пользователей
+    # Связь: один отдел - много пользователей
     users = relationship("User", back_populates="department")
 
     def __repr__(self):

@@ -31,5 +31,6 @@
 .details { display: grid; gap: 1.3rem; padding: 1.25rem; }
 .details p, .details ul { margin-bottom: 0; }
 .details ul { padding-left: 1.25rem; }
+.review { display: grid; gap: .6rem; max-width: 34rem; }
 .activityAction { margin: .2rem 0 .2rem .5rem; }
 .badge { display: inline-block; white-space: nowrap; padding: .2rem .48rem; border-radius: .35rem; background: #e8f2ea; color: #285641; font-size: .84rem; font-weight: 650; }

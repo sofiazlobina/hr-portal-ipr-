@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import Optional
 from app.database import get_db
+from app.utils.list_filters import filter_id_range
 from app.utils.security import get_current_user
 from app.models.department import Department
 from app.schemas.department import DepartmentResponse
@@ -20,7 +21,7 @@ ALLOWED_SORT_FIELDS = {"id", "name"}
 @router.get(
     "/",
     response_model=PaginatedResponse[DepartmentResponse],
-    summary="Получить список отделов с пагинацией и сортировкой",
+    summary="Получить список отделов с фильтрацией, сортировкой и пагинацией",
     description="Возвращает пагинированный список отделов. "
                 "Создание и изменение отделов выполняется через начальные данные БД."
 )
@@ -29,6 +30,9 @@ def get_departments(
     per_page: int = Query(10, ge=1, le=100, description="Записей на странице (макс. 100)"),
     sort_by: str = Query("id", description="Поле сортировки"),
     sort_order: str = Query("asc", pattern="^(asc|desc)$", description="Направление сортировки"),
+    search: Optional[str] = Query(None, min_length=2, description="Поиск по названию"),
+    min_id: Optional[int] = Query(None, ge=1, le=2147483647, description="Минимальный ID"),
+    max_id: Optional[int] = Query(None, ge=1, le=2147483647, description="Максимальный ID"),
     db: Session = Depends(get_db)
 ):
     # Валидация поля сортировки (белый список)
@@ -39,7 +43,9 @@ def get_departments(
         )
 
     # Базовый запрос
-    query = db.query(Department)
+    query = filter_id_range(db.query(Department), Department.id, min_id, max_id)
+    if search:
+        query = query.filter(Department.name.icontains(search, autoescape=True))
 
     # Сортировка
     sort_column = getattr(Department, sort_by)

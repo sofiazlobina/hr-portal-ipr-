@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.models import Competency, DevelopmentPlan, Goal
+from app.models import Competency, Department, DevelopmentPlan, Goal
 
 
 def test_competency_filters_are_applied_before_pagination(client, db, headers):
@@ -65,3 +65,24 @@ def test_plan_filters_combine_with_visibility_and_sorting(client, db, people, he
     assert client.get('/development-plans/', headers=headers['employee'], params=params).json()['total'] == 1
     params.update(start_date_to='2024-12-31')
     assert client.get('/development-plans/', headers=headers['employee'], params=params).status_code == 400
+
+
+def test_department_filters_are_applied_before_pagination(client, db, headers):
+    entries = [
+        Department(name='Quality platform'),
+        Department(name='Quality Lab'),
+        Department(name='Finance'),
+        Department(name='Quality support'),
+    ]
+    db.add_all(entries)
+    db.commit()
+    response = client.get('/departments/', headers=headers['employee'], params={
+        'search': 'quality', 'min_id': entries[0].id, 'max_id': entries[2].id,
+        'sort_by': 'name', 'sort_order': 'asc', 'per_page': 1,
+    })
+
+    assert response.status_code == 200
+    page = response.json()
+    assert page['total'] == page['total_pages'] == 2
+    assert [row['id'] for row in page['items']] == [entries[1].id]
+    assert client.get('/departments/?min_id=9&max_id=8', headers=headers['employee']).status_code == 400

@@ -24,6 +24,9 @@ export const competenciesApi = {
   async update(id: number, values: CompetencyInput) {
     return (await apiClient.put<Competency>(`/competencies/${id}`, values)).data
   },
+  async patch(id: number, values: Partial<CompetencyInput>) {
+    return (await apiClient.patch<Competency>(`/competencies/${id}`, values)).data
+  },
   async delete(id: number) {
     await apiClient.delete(`/competencies/${id}`)
   },

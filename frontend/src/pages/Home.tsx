@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import styles from './Home.module.css'
 
 const sections = [
+  { path: '/dashboard', title: 'Дашборд', description: 'KPI и аналитика по ИПР.' },
   { path: '/development-plans', title: 'Планы развития', description: 'Просматривайте индивидуальные планы и редактируйте свои черновики.' },
   { path: '/competencies', title: 'Компетенции', description: 'Найдите компетенции и их описания в общем справочнике.' },
   { path: '/departments', title: 'Отделы', description: 'Просматривайте список подразделений компании.' },

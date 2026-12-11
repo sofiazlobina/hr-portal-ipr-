@@ -25,12 +25,24 @@ def loaded(query):
 
 
 def visible_employee_ids(db, user):
-    ids = [user.id]
-    if user.role == 'manager':
+    """Возвращает ID сотрудников, чьи планы видит текущий пользователь."""
+    if user.role == 'employee':
+        # Employee видит только свои планы
+        return [user.id]
+    
+    elif user.role == 'manager':
+        # Manager видит свои планы + планы прямых подчинённых
+        ids = [user.id]
         ids += [row[0] for row in db.query(User.id).filter(
             User.manager_id == user.id, User.is_active.is_(True)
         ).all()]
-    return ids
+        return ids
+    
+    else:  # hr
+        # HR видит планы ВСЕХ активных сотрудников
+        return [row[0] for row in db.query(User.id).filter(
+            User.is_active.is_(True)
+        ).all()]
 
 
 def get_plan(db, plan_id, user, *, edit=False, lock=False):

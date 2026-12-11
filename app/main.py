@@ -8,6 +8,9 @@ from app.exceptions.handlers import (
     general_exception_handler,
     http_exception_handler, 
 )
+from app.reports import router as reports_router
+
+
 
 app = FastAPI(
     title='HR-портал: Модуль ИПР',
@@ -25,6 +28,7 @@ app.include_router(auth.router)
 app.include_router(departments.router)
 app.include_router(competencies.router)
 app.include_router(development_plans.router)
+app.include_router(reports_router.router)
 
 
 @app.get('/')

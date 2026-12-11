@@ -5,22 +5,21 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.user import User
-from app.schemas.auth import Token
-from app.schemas.user import UserResponse
+from app.schemas.auth import UserLoginResponse
 from app.utils.security import verify_password, create_access_token, get_current_user
 from app.config import settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/login", response_model=Token)
+@router.post("/login", response_model=UserLoginResponse)
 def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db)
 ):
     """
     Вход в систему по email и паролю.
-    Возвращает JWT токен для дальнейших запросов.
+    Возвращает JWT токен и профиль пользователя.
     """
     # Ищем пользователя по email (в нижнем регистре)
     user = db.query(User).filter(User.email == form_data.username.strip().lower()).first()
@@ -47,8 +46,14 @@ def login(
         expires_delta=access_token_expires
     )
     
-    return {"access_token": access_token, "token_type": "bearer"}
+    # Возвращаем токен + профиль пользователя
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": user
+    }
 
-@router.get("/me", response_model=UserResponse, summary="Текущий пользователь")
-def me(current_user: User = Depends(get_current_user)):
+
+@router.get('/me', summary='Получить текущего пользователя')
+def get_me(current_user: User = Depends(get_current_user)):
     return current_user

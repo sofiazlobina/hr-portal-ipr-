@@ -17,25 +17,46 @@ export const apiClient = axios.create({
   headers: { Accept: 'application/json' },
 })
 
-let token: string | null = null
-const expiryListeners = new Set<() => void>()
+// === ХРАНЕНИЕ ТОКЕНА В LOCALSTORAGE ===
+const TOKEN_KEY = 'access_token'
+
+function readToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY)
+}
+
+function writeToken(value: string | null) {
+  if (value) {
+    localStorage.setItem(TOKEN_KEY, value)
+  } else {
+    localStorage.removeItem(TOKEN_KEY)
+  }
+}
 
 export function setAccessToken(value: string | null) {
-  token = value
+  writeToken(value)
 }
+
+export function getAccessToken(): string | null {
+  return readToken()
+}
+
+const expiryListeners = new Set<() => void>()
 
 export function onSessionExpired(listener: () => void) {
   expiryListeners.add(listener)
   return () => { expiryListeners.delete(listener) }
 }
 
+// === ИНТЕРСЕПТОР ЗАПРОСОВ ===
 apiClient.interceptors.request.use((request) => {
-  if (token && !request.headers.has('Authorization')) {
-    request.headers.set('Authorization', `Bearer ${token}`)
+  const currentToken = readToken()
+  if (currentToken && !request.headers.has('Authorization')) {
+    request.headers.set('Authorization', `Bearer ${currentToken}`)
   }
   return request
 })
 
+// === ИНТЕРСЕПТОР ОТВЕТОВ ===
 apiClient.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
@@ -44,9 +65,14 @@ apiClient.interceptors.response.use(
     }
 
     const status = error.response?.status
-    if (status === 401 && token && error.config?.headers.get('Authorization') === `Bearer ${token}`) {
-      setAccessToken(null)
-      for (const listener of expiryListeners) listener()
+    
+    // При 401 — очищаем токен и уведомляем слушателей
+    if (status === 401) {
+      const currentToken = readToken()
+      if (currentToken && error.config?.headers?.get('Authorization') === `Bearer ${currentToken}`) {
+        writeToken(null)
+        for (const listener of expiryListeners) listener()
+      }
     }
 
     const detail = error.response?.data?.detail

@@ -11,6 +11,7 @@ import { CompetenciesList } from './pages/competencies/CompetenciesList'
 import { CompetencyForm } from './pages/competencies/CompetencyForm'
 import { PlanRecord } from './pages/plans/PlanRecord'
 import { PlansList } from './pages/plans/PlansList'
+import { Dashboard } from './pages/Dashboard/Dashboard'
 
 export default function App() {
   return (
@@ -30,6 +31,7 @@ export default function App() {
                 <Route path="competencies/new" element={<CompetencyForm />} />
                 <Route path="competencies/:id/edit" element={<CompetencyForm />} />
                 <Route path="departments" element={<Departments />} />
+                <Route path="dashboard" element={<Dashboard />} />
               </Route>
               <Route path="*" element={<NotFound />} />
             </Route>

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            font-size: 12px;
+            line-height: 1.6;
+            color: #333;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            border-bottom: 2px solid #2e86c1;
+            padding-bottom: 10px;
+        }
+        .header h1 {
+            margin: 0;
+            color: #2e86c1;
+            font-size: 24px;
+        }
+        .header p {
+            margin: 5px 0;
+            color: #666;
+        }
+        .info-section {
+            margin-bottom: 20px;
+        }
+        .info-row {
+            margin: 5px 0;
+            display: flex;
+        }
+        .info-label {
+            font-weight: bold;
+            width: 150px;
+        }
+        .info-value {
+            flex: 1;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: bold;
+        }
+        .status-draft { background: #f0f0f0; color: #666; }
+        .status-pending { background: #fff3cd; color: #856404; }
+        .status-approved { background: #d4edda; color: #155724; }
+        .status-rejected { background: #f8d7da; color: #721c24; }
+        .status-completed { background: #d1ecf1; color: #0c5460; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f5f5f5;
+            font-weight: bold;
+        }
+        .section-title {
+            font-size: 16px;
+            font-weight: bold;
+            margin: 20px 0 10px 0;
+            color: #2e86c1;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 5px;
+        }
+        .footer {
+            margin-top: 30px;
+            text-align: center;
+            color: #666;
+            font-size: 10px;
+            border-top: 1px solid #ddd;
+            padding-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Отчёт по ИПР №{{ plan.id }}</h1>
+        <p>Сформирован: {{ generated_at }}</p>
+    </div>
+
+    <div class="info-section">
+        <div class="info-row">
+            <span class="info-label">Сотрудник:</span>
+            <span class="info-value">{{ plan.employee_name }}</span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">Отдел:</span>
+            <span class="info-value">{{ plan.department_name }}</span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">Статус:</span>
+            <span class="info-value">
+                <span class="status-badge status-{{ plan.status }}">{{ plan.status_label }}</span>
+            </span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">Период:</span>
+            <span class="info-value">{{ plan.start_date }} – {{ plan.end_date }}</span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">Прогресс:</span>
+            <span class="info-value">{{ plan.progress }}%</span>
+        </div>
+        {% if plan.manager_comment %}
+        <div class="info-row">
+            <span class="info-label">Комментарий:</span>
+            <span class="info-value">{{ plan.manager_comment }}</span>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="section-title">Цели и мероприятия</div>
+    {% if plan.goals %}
+    <table>
+        <thead>
+            <tr>
+                <th>Цель</th>
+                <th>Срок</th>
+                <th>Мероприятия</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for goal in plan.goals %}
+            <tr>
+                <td>{{ goal.description }}</td>
+                <td>{{ goal.deadline }}</td>
+                <td>
+                    {% for activity in goal.activities %}
+                    <div>{{ activity.description }} ({{ activity.type_label }}) – {{ activity.status_label }}</div>
+                    {% endfor %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>Цели не добавлены.</p>
+    {% endif %}
+
+    <div class="section-title">Компетенции</div>
+    {% if plan.competencies %}
+    <table>
+        <thead>
+            <tr>
+                <th>Компетенция</th>
+                <th>Текущий уровень</th>
+                <th>Целевой уровень</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for comp in plan.competencies %}
+            <tr>
+                <td>{{ comp.name }}</td>
+                <td>{{ comp.current_level }}</td>
+                <td>{{ comp.target_level }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>Компетенции не добавлены.</p>
+    {% endif %}
+
+    <div class="footer">
+        <p>HR-портал · Индивидуальные планы развития</p>
+    </div>
+</body>
+</html>

@@ -6,6 +6,7 @@ import bcrypt
 from jose import JWTError, jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
+from functools import wraps
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -66,3 +67,15 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     if not user.is_active:
         raise HTTPException(status_code=403, detail='Пользователь деактивирован')
     return user
+
+
+def require_role(*allowed_roles: str):
+    """Декоратор/зависимость для проверки ролей."""
+    def role_checker(current_user: User = Depends(get_current_user)) -> User:
+        if current_user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=403,
+                detail=f'Доступ запрещён. Требуются роли: {", ".join(allowed_roles)}'
+            )
+        return current_user
+    return role_checker

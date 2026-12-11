@@ -14,4 +14,7 @@ export const departmentsApi = {
   async getAll(params: ListParams<DepartmentSort> & DepartmentFilters, signal: AbortSignal) {
     return (await apiClient.get<Page<Department>>('/departments/', { params, signal })).data
   },
+  async getById(id: number, signal: AbortSignal) {
+    return (await apiClient.get<Department>(`/departments/${id}`, { signal })).data
+  },
 }
